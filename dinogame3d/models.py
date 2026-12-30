@@ -353,14 +353,12 @@ def pose_dino(rig, state, dino_z, dino_vz, on_ground, ducking, anim_phase, speed
     is_dead = state == "DEAD"
     is_ready = state == "READY"
 
-    # Root position & KO spin
+    # Root position & KO dismantle
     if is_dead:
-        rz = max(0.0, death_z)
-        root.location = (DINO_X - min(1.6, death_timer * 4.5), 0.0, rz)
-        root.rotation_euler = (0.0, -min(1.35, death_timer * 6.0), 0.0)
+        root.location = (DINO_X, 0.0, 0.0)
+        root.rotation_euler = (0.0, 0.0, 0.0)
     else:
         root.location = (DINO_X, 0.0, dino_z)
-        # Subtle lean with vertical velocity when jumping
         root.rotation_euler = (0.0, 0.0, 0.0)
 
     db = clamp(duck_blend, 0.0, 1.0)
@@ -373,19 +371,55 @@ def pose_dino(rig, state, dino_z, dino_vz, on_ground, ducking, anim_phase, speed
     tail1 = rig["tail1"]
     tail2 = rig["tail2"]
 
+    if not is_dead:
+        jaw.location = (0.04, 0.0, -0.04)
+        tail1.location = (-0.90, 0.0, -0.04)
+        tail2.location = (-1.06, 0.0, 0.22)
+        for k in ("torso_mesh", "belly_mesh", "scutes_mesh"):
+            if rig.get(k) is not None:
+                rig[k].location = (0.0, 0.0, 0.0)
+                rig[k].rotation_euler = (0.0, 0.0, 0.0)
+        for side, sy in (("l", -1.0), ("r", 1.0)):
+            if rig.get(f"arm_{side}") is not None:
+                rig[f"arm_{side}"].location = (0.76, sy * 0.52, -0.10)
+            if rig.get(f"thigh_{side}") is not None:
+                rig[f"thigh_{side}"].location = (0.0, 0.0, 0.0)
+            if rig.get(f"shin_{side}") is not None:
+                rig[f"shin_{side}"].location = (0.0, 0.0, -LEG_L1)
+            if rig.get(f"foot_{side}") is not None:
+                rig[f"foot_{side}"].location = (0.0, 0.0, -LEG_L2)
+
     if is_dead:
-        t = min(1.0, death_timer * 5.0)
-        body.location = (0.0, 0.0, 1.25)
-        body.rotation_euler = (0.0, -0.55 * t, 0.0)
-        neck.location = (0.78, 0.0, 0.55)
-        neck.rotation_euler = (0.0, 0.25, 0.0)
-        head.location = (0.25, 0.0, 0.78)
-        head.rotation_euler = (0.0, 0.35 * t, 0.0)
-        jaw.rotation_euler = (0.0, 0.45, 0.0)
-        tail1.rotation_euler = (0.0, 0.45, 0.0)
-        tail2.rotation_euler = (0.0, 0.25, 0.0)
-        _solve_leg_ik(rig, "l", 0.30, -0.55, 1.02, -0.5)
-        _solve_leg_ik(rig, "r", -0.25, -0.50, 1.02, -0.3)
+        t = death_timer
+        g = 28.0
+
+        def _scatter(obj, x0, y0, z0, vx, vy, vz, rx, ry, rz, floor_z=0.25):
+            if obj is None:
+                return
+            # Time of flight until hitting floor_z
+            disc = vz * vz + 2.0 * g * max(0.0, z0 - floor_z)
+            t_hit = (vz + math.sqrt(disc)) / g
+            tc = min(t, t_hit)
+            px = x0 + vx * tc + (vx * 0.25 * min(0.35, max(0.0, t - t_hit)))
+            py = y0 + vy * tc + (vy * 0.25 * min(0.35, max(0.0, t - t_hit)))
+            pz = max(floor_z, z0 + vz * tc - 0.5 * g * tc * tc)
+            obj.location = (px, py, pz)
+            obj.rotation_euler = (rx * tc, ry * tc, rz * tc)
+
+        _scatter(body, 0.0, 0.0, 1.32, -0.6, 0.0, 3.8, 0.15, -0.25, 0.1, floor_z=0.72)
+        _scatter(rig.get("torso_mesh"), 0.0, 0.0, 0.0, -1.6, -1.2, 5.2, 1.2, -1.8, 1.4, floor_z=0.05)
+        _scatter(rig.get("belly_mesh"), 0.0, 0.0, 0.0, 1.4, 1.5, 4.8, -1.4, 1.6, -1.2, floor_z=0.05)
+        _scatter(rig.get("scutes_mesh"), 0.0, 0.0, 0.0, -0.4, 2.2, 6.4, 2.2, 1.2, 2.6, floor_z=0.05)
+        _scatter(neck, 0.78, 0.0, 0.55, 1.6, -1.1, 6.0, 1.8, 2.2, -1.4, floor_z=0.45)
+        _scatter(head, 0.25, 0.0, 0.78, 2.4, 0.9, 6.8, -1.4, 2.6, 1.8, floor_z=0.52)
+        _scatter(jaw, 0.04, 0.0, -0.04, 2.0, -1.4, 5.5, 2.2, -1.8, 1.2, floor_z=0.32)
+        _scatter(tail1, -0.90, 0.0, -0.04, -2.6, -0.9, 5.0, -1.2, -2.0, 1.0, floor_z=0.42)
+        _scatter(tail2, -1.06, 0.0, 0.22, -3.2, 1.2, 5.8, 1.8, -2.5, -1.5, floor_z=0.32)
+        for side, sy in (("l", -1.0), ("r", 1.0)):
+            _scatter(rig.get(f"arm_{side}"), 0.76, sy * 0.52, -0.10, 0.9, sy * 1.9, 5.4, sy * 2.5, 1.6, -1.1, floor_z=0.28)
+            _scatter(rig.get(f"thigh_{side}"), 0.0, 0.0, 0.0, -1.1, sy * 1.6, 4.6, sy * 1.8, -1.5, 0.8, floor_z=0.38)
+            _scatter(rig.get(f"shin_{side}"), 0.0, 0.0, -LEG_L1, 0.7, sy * 2.0, 5.2, -sy * 2.0, 1.8, 1.2, floor_z=0.28)
+            _scatter(rig.get(f"foot_{side}"), 0.0, 0.0, -LEG_L2, 1.3, sy * 1.3, 4.2, sy * 1.5, 2.2, -0.9, floor_z=0.22)
     elif is_ready:
         # Idle breathing + curious look toward camera
         bob = 0.035 * math.sin(p * 1.4)
@@ -814,10 +848,25 @@ def _build_sand_material(name, hex_a, hex_b, roughness=0.92, bump_strength=0.16)
     noise2.inputs["Scale"].default_value = 18.0
     noise2.inputs["Detail"].default_value = 3.0
     nt.links.new(tc.outputs["Object"], noise2.inputs["Vector"])
+
+    wave = nt.nodes.new("ShaderNodeTexWave")
+    wave.wave_type = 'BANDS'
+    wave.bands_direction = 'X'
+    wave.inputs["Scale"].default_value = 2.4
+    wave.inputs["Distortion"].default_value = 3.5
+    wave.inputs["Detail"].default_value = 2.0
+    nt.links.new(tc.outputs["Object"], wave.inputs["Vector"])
+
+    mix_b = nt.nodes.new("ShaderNodeMix")
+    mix_b.data_type = 'FLOAT'
+    mix_b.inputs["Factor"].default_value = 0.45
+    nt.links.new(noise2.outputs["Fac"], mix_b.inputs["A"])
+    nt.links.new(wave.outputs["Fac"], mix_b.inputs["B"])
+
     bump = nt.nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = bump_strength
-    bump.inputs["Distance"].default_value = 0.08
-    nt.links.new(noise2.outputs["Fac"], bump.inputs["Height"])
+    bump.inputs["Strength"].default_value = bump_strength * 1.4
+    bump.inputs["Distance"].default_value = 0.10
+    nt.links.new(mix_b.outputs["Result"], bump.inputs["Height"])
     nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
