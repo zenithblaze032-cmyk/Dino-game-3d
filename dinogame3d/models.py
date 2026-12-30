@@ -150,6 +150,41 @@ def apply_skin(skin_key):
 # -----------------------------------------------------------------------------
 # Dino character (articulated, 2-bone IK legs, joint pivots as Empties)
 # -----------------------------------------------------------------------------
+def _get_ink_material():
+    """Return backface-culled black ink material for inverted-hull toon outlines."""
+    mat = bpy.data.materials.get("Dino_InkOutline")
+    if mat is None:
+        mat = bpy.data.materials.new("Dino_InkOutline")
+    mat.use_nodes = True
+    mat.use_backface_culling = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (0.01, 0.01, 0.012, 1.0)
+    em.inputs["Strength"].default_value = 1.0
+    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+    mat.diffuse_color = (0.01, 0.01, 0.012, 1.0)
+    return mat
+
+
+def _add_toon_outline(obj, thickness=0.035):
+    """Apply smooth shading + inverted-hull Solidify ink outline for comic/toon style."""
+    if obj is None or obj.type != 'MESH':
+        return
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    ink = _get_ink_material()
+    if ink.name not in [m.name for m in obj.data.materials if m is not None]:
+        obj.data.materials.append(ink)
+    ink_idx = [m.name for m in obj.data.materials if m is not None].index(ink.name)
+    sol = obj.modifiers.new(name="ToonOutline", type='SOLIDIFY')
+    sol.thickness = thickness
+    sol.offset = 1.0
+    sol.use_flip_normals = True
+    sol.material_offset = ink_idx
+
+
 def build_dino(collection, skin_key="EMERALD"):
     m_main, m_dark, m_belly = build_skin_materials(skin_key)
     m_white = get_material("Dino_EyeWhite", "#FFFFFF", roughness=0.25, specular=0.6)
@@ -318,6 +353,11 @@ def build_dino(collection, skin_key="EMERALD"):
         make_mesh_object(f"Dino_FootMesh_{side.upper()}", gf.build_mesh(f"Dino_FootMesh_{side.upper()}"), collection, (0, 0, 0), foot)
 
     bind_rig(root)
+    for mname in ("Dino_TorsoMesh", "Dino_BellyMesh", "Dino_NeckMesh", "Dino_HeadMesh",
+                  "Dino_JawMesh", "Dino_TailMesh1", "Dino_TailMesh2",
+                  "Dino_ThighMesh_L", "Dino_ThighMesh_R", "Dino_ShinMesh_L", "Dino_ShinMesh_R",
+                  "Dino_FootMesh_L", "Dino_FootMesh_R", "Dino_ArmMesh_L", "Dino_ArmMesh_R"):
+        _add_toon_outline(bpy.data.objects.get(mname), thickness=0.032)
     pose_dino(bind_rig(root), state="READY", dino_z=0.0, dino_vz=0.0, on_ground=True,
               ducking=False, anim_phase=0.0, speed=14.0, death_timer=0.0, death_z=0.0)
     return root
@@ -1005,24 +1045,9 @@ def build_environment(env_col, light_col):
         obj["parallax"] = 1.0
         scrollers.append(obj)
 
-    # --- Mid-ground saguaro silhouettes & boulders (parallax 0.45) ---
-    m_sag = get_material("Env_Saguaro", "#4E8C57", roughness=0.75)
-    m_sag_dark = get_material("Env_SaguaroRib", "#3B6E44", roughness=0.78)
+    # --- Mid-ground boulders (parallax 0.45) ---
     m_boulder = get_material("Env_Boulder", "#C48863", roughness=0.88)
     m_boulder2 = get_material("Env_BoulderB", "#AD7250", roughness=0.88)
-
-    gsag = GeoBuilder()
-    gsag.cylinder((0, 0, 2.1), 0.34, 4.2, m_sag, vertices=10)
-    gsag.sphere((0, 0, 4.2), 0.34, m_sag, scale=(1, 1, 1.1), segments=10, rings=6)
-    gsag.cylinder((-0.72, 0, 1.9), 0.22, 1.25, m_sag, vertices=8, rot=(0, math.pi / 2, 0))
-    gsag.cylinder((-1.15, 0, 2.55), 0.22, 1.55, m_sag, vertices=8)
-    gsag.sphere((-1.15, 0, 3.32), 0.22, m_sag, segments=8, rings=6)
-    gsag.cylinder((0.72, 0, 2.5), 0.20, 1.25, m_sag, vertices=8, rot=(0, math.pi / 2, 0))
-    gsag.cylinder((1.15, 0, 3.0), 0.20, 1.35, m_sag, vertices=8)
-    gsag.sphere((1.15, 0, 3.67), 0.20, m_sag, segments=8, rings=6)
-    for rx in (-0.16, 0.0, 0.16):
-        gsag.box((rx, -0.33, 2.0), (0.05, 0.05, 3.9), m_sag_dark, bevel=0.01)
-    sag_mesh = gsag.build_mesh("Env_SaguaroMesh")
 
     gbou = GeoBuilder()
     gbou.sphere((0, 0, 0.35), 1.1, m_boulder, scale=(1.4, 1.0, 0.8), segments=9, rings=6)
@@ -1030,9 +1055,9 @@ def build_environment(env_col, light_col):
     bou_mesh = gbou.build_mesh("Env_BoulderMesh")
 
     mid_min, mid_w = -60.0, 150.0
-    for i in range(24):
-        me = sag_mesh if i % 3 != 0 else bou_mesh
-        obj = make_mesh_object(f"Env_MidProp_{i:02d}", me, env_col)
+    for i in range(14):
+        obj = make_mesh_object(f"Env_MidProp_{i:02d}", bou_mesh, env_col)
+        _add_toon_outline(obj, thickness=0.06)
         obj.location = (mid_min + (i / 24.0) * mid_w + rng.uniform(-1.5, 1.5), rng.uniform(12.0, 22.0), 0.0)
         sc = rng.uniform(0.55, 1.0)
         obj.scale = (sc, sc, sc)
@@ -1066,6 +1091,7 @@ def build_environment(env_col, light_col):
     for i in range(14):
         me = mesa_meshes[i % len(mesa_meshes)]
         obj = make_mesh_object(f"Env_Mesa_{i:02d}", me, env_col)
+        _add_toon_outline(obj, thickness=0.06)
         obj.location = (f_min + (i / 14.0) * f_w + rng.uniform(-3, 3), rng.uniform(52.0, 62.0), -0.2)
         sc = rng.uniform(0.72, 1.0)
         obj.scale = (sc, sc, sc)

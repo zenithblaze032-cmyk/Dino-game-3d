@@ -33,6 +33,27 @@ def get_material(name, hex_color, roughness=0.62, metallic=0.0, emission_hex=Non
     if emission_hex is not None and emission_strength > 0.0:
         bsdf.inputs["Emission Color"].default_value = hex_to_linear(emission_hex)
         bsdf.inputs["Emission Strength"].default_value = emission_strength
+    elif not name.startswith(("Dino_Eye", "Dino_Pupil")):
+        # Procedural noise roughness + micro-bump for all organic/rock/obstacle materials
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        noise = nt.nodes.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = 9.0
+        noise.inputs["Detail"].default_value = 4.0
+        nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+
+        r_lo = max(0.05, roughness - 0.14)
+        r_hi = min(1.0, roughness + 0.14)
+        ramp = nt.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].color = (r_lo, r_lo, r_lo, 1.0)
+        ramp.color_ramp.elements[1].color = (r_hi, r_hi, r_hi, 1.0)
+        nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+        nt.links.new(ramp.outputs["Color"], bsdf.inputs["Roughness"])
+
+        bump = nt.nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.08
+        bump.inputs["Distance"].default_value = 0.03
+        nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     mat.diffuse_color = col
     mat.roughness = roughness
