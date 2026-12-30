@@ -997,6 +997,22 @@ def build_environment(env_col, light_col):
     except Exception:
         pass
 
+    gs_east = GeoBuilder()
+    gs_east.box((0, 0, 0), (0.2, 460.0, 220.0), sky_mat, bevel=0.0)
+    sky_east = make_mesh_object("Sky_Backdrop_East", gs_east.build_mesh("Sky_BackdropEastMesh"), env_col, (220.0, 0.0, 58.0))
+    try:
+        sky_east.visible_shadow = False
+    except Exception:
+        pass
+
+    gs_west = GeoBuilder()
+    gs_west.box((0, 0, 0), (0.2, 460.0, 220.0), sky_mat, bevel=0.0)
+    sky_west = make_mesh_object("Sky_Backdrop_West", gs_west.build_mesh("Sky_BackdropWestMesh"), env_col, (-220.0, 0.0, 58.0))
+    try:
+        sky_west.visible_shadow = False
+    except Exception:
+        pass
+
     # --- Sun & Moon discs ---
     m_sun = get_emission_material("Dino_SunDiscMat", "#FFD86B", strength=3.2)
     gsun = GeoBuilder()
