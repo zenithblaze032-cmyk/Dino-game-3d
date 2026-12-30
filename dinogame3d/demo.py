@@ -264,11 +264,7 @@ def hud_state_from_sim(sim, t, autopilot=True):
         "state": sim.state,
     }
 
-    if t < 0.9:
-        info["center_big"] = "CHROME DINO 3D"
-        info["center_sub"] = "AUTOPILOT RUN  -  DAY TO NIGHT"
-        info["center_vis"] = True
-    elif sim.paused:
+    if sim.paused:
         info["center_big"] = "PAUSED"
         info["center_sub"] = ""
         info["center_vis"] = True

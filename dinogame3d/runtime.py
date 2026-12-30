@@ -625,6 +625,10 @@ class DINO_OT_play(bpy.types.Operator):
 
         # Mute all baked keyframes while live-playing
         self._saved_anim = mute_all_animation(scene)
+        hud_col = bpy.data.collections.get("DINO_HUD_3D")
+        self._saved_hud_hide = hud_col.hide_viewport if hud_col is not None else None
+        if hud_col is not None:
+            hud_col.hide_viewport = True
 
         diff = getattr(scene, "dino_difficulty", "NORMAL")
         self.session = GameSession(scene, difficulty=diff)
@@ -935,6 +939,13 @@ class DINO_OT_play(bpy.types.Operator):
             except Exception:
                 pass
             self._saved_anim = None
+        hud_col = bpy.data.collections.get("DINO_HUD_3D")
+        if hud_col is not None and getattr(self, "_saved_hud_hide", None) is not None:
+            try:
+                hud_col.hide_viewport = self._saved_hud_hide
+            except Exception:
+                pass
+            self._saved_hud_hide = None
         area = getattr(self, "_area", None)
         saved_vp = getattr(self, "_saved_vp", None)
         if area is not None and saved_vp is not None:
