@@ -64,6 +64,7 @@ class SimState:
         self.death_z = 0.0
         self.shake = 0.0
         self.milestone_flash = 0.0
+        self.near_miss_flash = 0.0
         self.next_milestone = 100
         self.new_best = False
         self.land_impact = 0.0
@@ -231,6 +232,7 @@ class SimState:
         self.score += self.speed * dt * 1.05 * self.score_mult
         self.anim_phase += dt * (10.0 + self.speed * 0.85)
         self.milestone_flash = max(0.0, self.milestone_flash - dt)
+        self.near_miss_flash = max(0.0, self.near_miss_flash - dt)
 
         if self.score >= self.next_milestone:
             self.score = max(self.score, float(self.next_milestone))

@@ -493,6 +493,12 @@ def _draw_hud_handler(session):
             _draw_text(sans, f"+100  NICE!", w * 0.5, h - 68 * s, 26 * s,
                        (1.0, 0.82, 0.25, a), align='CENTER')
 
+        # --- Near-miss toast ---
+        if getattr(sim, "near_miss_flash", 0.0) > 0.0 and sim.state == "RUNNING":
+            a = clamp(sim.near_miss_flash, 0.0, 1.0)
+            _draw_text(sans, "CLOSE! +15", w * 0.5, h - 100 * s, 20 * s,
+                       (0.38, 0.95, 0.90, a), align='CENTER')
+
         # --- Bottom controls legend (wrapped on narrow viewports) ---
         y1 = 48 * s
         y2 = 26 * s

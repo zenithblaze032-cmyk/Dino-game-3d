@@ -95,6 +95,21 @@ def build_skin_materials(skin_key="EMERALD"):
             bsdf.inputs["Base Color"].default_value = col
             bsdf.inputs["Metallic"].default_value = mat.metallic
             bsdf.inputs["Roughness"].default_value = mat.roughness
+            if "Subsurface Weight" in bsdf.inputs:
+                bsdf.inputs["Subsurface Weight"].default_value = 0.0 if skin_key == "CLASSIC" else 0.08
+            # Add procedural reptilian scale bump for organic skins
+            if skin_key != "CLASSIC" and not any(n.type == 'BUMP' for n in mat.node_tree.nodes):
+                nt = mat.node_tree
+                tex_coord = nt.nodes.new('ShaderNodeTexCoord')
+                vor = nt.nodes.new('ShaderNodeTexVoronoi')
+                vor.inputs['Scale'].default_value = 28.0
+                vor.feature = 'F1'
+                bump = nt.nodes.new('ShaderNodeBump')
+                bump.inputs['Strength'].default_value = 0.14
+                bump.inputs['Distance'].default_value = 0.02
+                nt.links.new(tex_coord.outputs['Object'], vor.inputs['Vector'])
+                nt.links.new(vor.outputs['Distance'], bump.inputs['Height'])
+                nt.links.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
     return m_main, m_dark, m_belly
 
 
@@ -124,67 +139,75 @@ def build_dino(collection, skin_key="EMERALD"):
 
     body = part("body", make_empty("Dino_BodyPivot", collection, (0.0, 0.0, 1.32), root, 0.4))
 
-    # Torso & belly
+    # Torso & belly (sculpted organic T-Rex body)
     g = GeoBuilder()
-    g.box((-0.05, 0.0, 0.06), (2.02, 1.18, 1.34), m_main, bevel=0.24, segments=3)
-    g.box((-0.42, 0.0, -0.28), (1.30, 1.10, 0.78), m_main, bevel=0.22, segments=3)
-    # Dark hip/side patches for volume & character
-    g.box((-0.55, -0.54, -0.05), (0.72, 0.16, 0.72), m_dark, bevel=0.06, rot=(0, 0.25, 0))
-    g.box((-0.55, 0.54, -0.05), (0.72, 0.16, 0.72), m_dark, bevel=0.06, rot=(0, 0.25, 0))
+    # Main ribcage / chest
+    g.sphere((0.18, 0.0, 0.14), 0.72, m_main, scale=(1.32, 0.84, 0.94), segments=18, rings=12)
+    # Muscular pelvis / haunches
+    g.sphere((-0.44, 0.0, -0.08), 0.68, m_main, scale=(1.15, 0.88, 0.92), segments=16, rings=10)
+    # Shoulder & back muscle bridge
+    g.cylinder((-0.38, 0.0, 0.10), 0.56, 1.05, m_main, vertices=14, r_top=0.58, rot=(0, math.pi / 2 - 0.12, 0))
+    # Dark hip/flank markings for organic patterning
+    for sy in (-1.0, 1.0):
+        g.sphere((-0.48, sy * 0.50, -0.02), 0.34, m_dark, scale=(1.18, 0.36, 0.95), segments=12, rings=8)
+        g.sphere((0.25, sy * 0.48, 0.24), 0.24, m_dark, scale=(1.30, 0.30, 0.75), segments=10, rings=8)
     mesh = g.build_mesh("Dino_TorsoMesh")
     part("torso_mesh", make_mesh_object("Dino_TorsoMesh", mesh, collection, (0, 0, 0), body))
 
     gb = GeoBuilder()
-    gb.box((0.28, 0.0, -0.26), (1.52, 1.05, 0.86), m_belly, bevel=0.22, segments=3)
-    # Belly segment grooves (subtle horizontal darker ribs)
-    for zz in (-0.48, -0.28, -0.08):
-        gb.box((0.42, 0.0, zz), (1.28, 1.07, 0.035), m_dark, bevel=0.01)
+    gb.sphere((0.26, 0.0, -0.18), 0.60, m_belly, scale=(1.34, 0.78, 0.76), segments=16, rings=10)
+    gb.sphere((-0.24, 0.0, -0.26), 0.52, m_belly, scale=(1.15, 0.76, 0.72), segments=14, rings=8)
+    # Belly scale ribs
+    for zz, xx in ((-0.46, 0.22), (-0.30, 0.34), (-0.12, 0.44), (0.06, 0.50)):
+        gb.cylinder((xx, 0.0, zz), 0.46, 0.04, m_dark, vertices=14, r_top=0.46, rot=(0, 0.15, 0))
     part("belly_mesh", make_mesh_object("Dino_BellyMesh", gb.build_mesh("Dino_BellyMesh"), collection, (0, 0, 0), body))
 
-    # Back scutes (dark triangular plates along spine)
+    # Back scutes (organic dorsal osteoderms along spine)
     gs = GeoBuilder()
-    for sx, sz, sc in ((-0.88, 0.66, 0.30), (-0.52, 0.73, 0.36), (-0.14, 0.75, 0.38), (0.24, 0.72, 0.32), (0.58, 0.66, 0.24)):
-        gs.wedge((sx, 0.0, sz), (sc * 1.1, 0.16, sc), m_dark, bevel=0.03, rot=(0, -0.35, 0))
+    for sx, sz, sc in ((-0.86, 0.52, 0.28), (-0.52, 0.62, 0.34), (-0.16, 0.68, 0.36), (0.20, 0.72, 0.32), (0.54, 0.70, 0.24)):
+        gs.cone((sx - sc * 0.2, 0.0, sz + sc * 0.9), (sx, 0.0, sz - 0.04), sc * 0.45, m_dark, vertices=8)
     part("scutes_mesh", make_mesh_object("Dino_ScutesMesh", gs.build_mesh("Dino_ScutesMesh"), collection, (0, 0, 0), body))
 
-    # Neck
-    neck = part("neck", make_empty("Dino_NeckPivot", collection, (0.78, 0.0, 0.55), body, 0.3))
+    # Neck (muscular S-curve)
+    neck = part("neck", make_empty("Dino_NeckPivot", collection, (0.76, 0.0, 0.52), body, 0.3))
     gn = GeoBuilder()
-    gn.box((0.18, 0.0, 0.32), (0.96, 0.98, 1.06), m_main, bevel=0.22, segments=3)
-    gn.box((0.36, 0.0, 0.24), (0.62, 0.86, 0.88), m_belly, bevel=0.18, segments=3)
-    gn.wedge((-0.22, 0.0, 0.66), (0.28, 0.14, 0.26), m_dark, bevel=0.03, rot=(0, -0.4, 0))
+    gn.cylinder((0.18, 0.0, 0.28), 0.54, 0.98, m_main, vertices=14, r_top=0.44, rot=(0, 0.22, 0))
+    gn.sphere((0.06, 0.0, 0.04), 0.52, m_main, scale=(1.0, 0.88, 0.95), segments=14, rings=8)
+    gn.cylinder((0.30, 0.0, 0.22), 0.42, 0.84, m_belly, vertices=12, r_top=0.32, rot=(0, 0.24, 0))
+    gn.cone((-0.26, 0.0, 0.68), (-0.10, 0.0, 0.44), 0.13, m_dark, vertices=8)
     make_mesh_object("Dino_NeckMesh", gn.build_mesh("Dino_NeckMesh"), collection, (0, 0, 0), neck)
 
-    # Head
-    head = part("head", make_empty("Dino_HeadPivot", collection, (0.25, 0.0, 0.78), neck, 0.3))
+    # Head (sculpted T-Rex skull with tapered snout & brow ridges)
+    head = part("head", make_empty("Dino_HeadPivot", collection, (0.24, 0.0, 0.74), neck, 0.3))
     gh = GeoBuilder()
-    gh.box((0.38, 0.0, 0.30), (1.44, 1.06, 0.94), m_main, bevel=0.20, segments=3)
-    # Snout top ridge / brow structure
-    gh.box((0.62, 0.0, 0.68), (0.86, 0.94, 0.22), m_main, bevel=0.08, segments=2)
-    # Cheek scute patches
-    gh.box((-0.02, -0.50, 0.12), (0.44, 0.12, 0.34), m_dark, bevel=0.05)
-    gh.box((-0.02, 0.50, 0.12), (0.44, 0.12, 0.34), m_dark, bevel=0.05)
-    # Angry-cute brow ridges
-    gh.box((0.56, -0.52, 0.72), (0.54, 0.15, 0.16), m_dark, bevel=0.05, rot=(0, -0.22, 0))
-    gh.box((0.56, 0.52, 0.72), (0.54, 0.15, 0.16), m_dark, bevel=0.05, rot=(0, -0.22, 0))
-    # Upper teeth (tiny white nubs along mouth line)
-    for tx in (0.40, 0.66, 0.92):
-        gh.box((tx, -0.46, -0.16), (0.10, 0.08, 0.12), m_tooth, bevel=0.02)
-        gh.box((tx, 0.46, -0.16), (0.10, 0.08, 0.12), m_tooth, bevel=0.02)
+    # Cranium
+    gh.sphere((0.12, 0.0, 0.28), 0.54, m_main, scale=(1.15, 0.94, 0.88), segments=16, rings=10)
+    # Tapered snout
+    gh.cylinder((0.66, 0.0, 0.24), 0.46, 0.94, m_main, vertices=14, r_top=0.30, rot=(0, math.pi / 2 + 0.06, 0))
+    gh.sphere((1.06, 0.0, 0.20), 0.30, m_main, scale=(1.10, 0.88, 0.84), segments=12, rings=8)
+    # Snout bridge & brow ridges
+    gh.cylinder((0.58, 0.0, 0.56), 0.22, 0.72, m_dark, vertices=10, r_top=0.14, rot=(0, math.pi / 2 + 0.12, 0))
+    for sy in (-1.0, 1.0):
+        gh.sphere((0.46, sy * 0.42, 0.62), 0.16, m_dark, scale=(2.1, 0.65, 0.60), segments=10, rings=6)
+        gh.sphere((-0.02, sy * 0.46, 0.14), 0.20, m_dark, scale=(1.2, 0.45, 0.85), segments=10, rings=6)
+    # Upper teeth (sharp conical fangs)
+    for tx, tz, tr in ((0.36, -0.06, 0.055), (0.56, -0.05, 0.06), (0.76, -0.04, 0.055), (0.94, -0.03, 0.045)):
+        for sy in (-1.0, 1.0):
+            gh.cone((tx, sy * 0.30, tz - 0.14), (tx, sy * 0.30, tz), tr, m_tooth, vertices=8)
     make_mesh_object("Dino_HeadMesh", gh.build_mesh("Dino_HeadMesh"), collection, (0, 0, 0), head)
 
-    # Eyes (separate objects so we can swap with X-eyes on KO)
+    # Eyes (spherical eyeballs with glossy pupils, tucked under brow ridges)
     ge = GeoBuilder()
     for sy in (-1.0, 1.0):
-        ge.box((0.58, sy * 0.525, 0.48), (0.34, 0.10, 0.34), m_white, bevel=0.07, segments=3)
-        ge.box((0.65, sy * 0.56, 0.48), (0.17, 0.08, 0.20), m_black, bevel=0.03)
-        ge.box((0.68, sy * 0.60, 0.53), (0.06, 0.04, 0.06), m_white, bevel=0.01)
+        ge.sphere((0.46, sy * 0.44, 0.42), 0.16, m_white, scale=(1.0, 0.65, 1.0), segments=12, rings=8)
+        ge.sphere((0.50, sy * 0.50, 0.42), 0.09, m_black, scale=(1.0, 0.60, 1.1), segments=10, rings=6)
+        ge.sphere((0.53, sy * 0.53, 0.46), 0.032, m_white, segments=8, rings=6)
     make_mesh_object("Dino_EyesOpen", ge.build_mesh("Dino_EyesOpen"), collection, (0, 0, 0), head)
 
     gx = GeoBuilder()
     for sy in (-1.0, 1.0):
-        gx.box((0.60, sy * 0.55, 0.48), (0.38, 0.08, 0.09), m_black, bevel=0.02, rot=(0, 0.78, 0))
-        gx.box((0.60, sy * 0.55, 0.48), (0.38, 0.08, 0.09), m_black, bevel=0.02, rot=(0, -0.78, 0))
+        gx.box((0.48, sy * 0.48, 0.42), (0.30, 0.06, 0.07), m_black, bevel=0.02, rot=(0, 0.78, 0))
+        gx.box((0.48, sy * 0.48, 0.42), (0.30, 0.06, 0.07), m_black, bevel=0.02, rot=(0, -0.78, 0))
     eyes_dead = make_mesh_object("Dino_EyesDead", gx.build_mesh("Dino_EyesDead"), collection, (0, 0, 0), head)
     eyes_dead.scale = (0.0, 0.0, 0.0)
     eyes_dead["dino_part"] = "eyes_dead"
@@ -192,69 +215,76 @@ def build_dino(collection, skin_key="EMERALD"):
     if eyes_open_obj is not None:
         eyes_open_obj["dino_part"] = "eyes_open"
 
-    # Nostrils
+    # Nostrils (positioned on the tapered snout tip)
     gn2 = GeoBuilder()
-    gn2.sphere((1.02, -0.28, 0.56), 0.075, m_nostril, scale=(1.0, 0.8, 1.0), segments=10, rings=6)
-    gn2.sphere((1.02, 0.28, 0.56), 0.075, m_nostril, scale=(1.0, 0.8, 1.0), segments=10, rings=6)
+    gn2.sphere((1.12, -0.18, 0.36), 0.065, m_nostril, scale=(1.1, 0.7, 0.9), segments=10, rings=6)
+    gn2.sphere((1.12, 0.18, 0.36), 0.065, m_nostril, scale=(1.1, 0.7, 0.9), segments=10, rings=6)
     make_mesh_object("Dino_Nostrils", gn2.build_mesh("Dino_Nostrils"), collection, (0, 0, 0), head)
 
-    # Jaw
-    jaw = part("jaw", make_empty("Dino_JawPivot", collection, (0.02, 0.0, -0.10), head, 0.2))
+    # Jaw (tapered organic lower jaw with conical teeth)
+    jaw = part("jaw", make_empty("Dino_JawPivot", collection, (0.04, 0.0, -0.04), head, 0.2))
     gj = GeoBuilder()
-    gj.box((0.40, 0.0, -0.09), (1.30, 0.92, 0.32), m_main, bevel=0.12, segments=3)
-    gj.box((0.42, 0.0, 0.075), (1.16, 0.78, 0.06), m_tongue, bevel=0.02)
-    gj.box((0.32, 0.0, 0.07), (1.28, 0.86, 0.03), m_mouth, bevel=0.0)
-    for tx in (0.48, 0.74, 0.98):
-        gj.box((tx, -0.40, 0.11), (0.09, 0.07, 0.09), m_tooth, bevel=0.02)
-        gj.box((tx, 0.40, 0.11), (0.09, 0.07, 0.09), m_tooth, bevel=0.02)
+    gj.cylinder((0.54, 0.0, -0.08), 0.40, 0.96, m_main, vertices=14, r_top=0.22, rot=(0, math.pi / 2 + 0.04, 0))
+    gj.sphere((0.98, 0.0, -0.10), 0.22, m_main, scale=(1.1, 0.85, 0.75), segments=12, rings=8)
+    gj.sphere((0.46, 0.0, 0.01), 0.34, m_tongue, scale=(1.4, 0.72, 0.22), segments=12, rings=6)
+    gj.cylinder((0.48, 0.0, -0.01), 0.36, 0.84, m_mouth, vertices=12, r_top=0.18, rot=(0, math.pi / 2, 0))
+    for tx, tr in ((0.44, 0.045), (0.64, 0.05), (0.82, 0.045), (0.96, 0.038)):
+        for sy in (-1.0, 1.0):
+            gj.cone((tx, sy * 0.24, 0.11), (tx, sy * 0.24, 0.0), tr, m_tooth, vertices=8)
     make_mesh_object("Dino_JawMesh", gj.build_mesh("Dino_JawMesh"), collection, (0, 0, 0), jaw)
 
-    # Tail (2 articulated segments)
-    tail1 = part("tail1", make_empty("Dino_TailPivot1", collection, (-0.92, 0.0, -0.02), body, 0.3))
+    # Tail (2 articulated organic segments with dorsal scutes)
+    tail1 = part("tail1", make_empty("Dino_TailPivot1", collection, (-0.90, 0.0, -0.04), body, 0.3))
     gt1 = GeoBuilder()
-    gt1.cylinder((-0.48, 0.0, 0.10), 0.44, 1.20, m_main, vertices=12, r_top=0.28, rot=(0, math.pi / 2 - 0.16, 0))
-    gt1.sphere((-0.04, 0.0, 0.04), 0.44, m_main, segments=12, rings=8)
-    gt1.wedge((-0.42, 0.0, 0.44), (0.26, 0.13, 0.24), m_dark, bevel=0.02)
+    gt1.cylinder((-0.52, 0.0, 0.08), 0.48, 1.24, m_main, vertices=14, r_top=0.26, rot=(0, math.pi / 2 - 0.14, 0))
+    gt1.sphere((-0.04, 0.0, 0.02), 0.48, m_main, segments=14, rings=8)
+    gt1.cone((-0.44, 0.0, 0.50), (-0.36, 0.0, 0.28), 0.11, m_dark, vertices=8)
+    gt1.cone((-0.82, 0.0, 0.48), (-0.74, 0.0, 0.26), 0.09, m_dark, vertices=8)
     make_mesh_object("Dino_TailMesh1", gt1.build_mesh("Dino_TailMesh1"), collection, (0, 0, 0), tail1)
 
-    tail2 = part("tail2", make_empty("Dino_TailPivot2", collection, (-1.04, 0.0, 0.26), tail1, 0.2))
+    tail2 = part("tail2", make_empty("Dino_TailPivot2", collection, (-1.06, 0.0, 0.22), tail1, 0.2))
     gt2 = GeoBuilder()
-    gt2.cylinder((-0.56, 0.0, 0.12), 0.28, 1.25, m_main, vertices=10, r_top=0.06, rot=(0, math.pi / 2 - 0.18, 0))
+    gt2.cylinder((-0.60, 0.0, 0.10), 0.26, 1.32, m_main, vertices=12, r_top=0.04, rot=(0, math.pi / 2 - 0.16, 0))
+    gt2.cone((-0.34, 0.0, 0.32), (-0.28, 0.0, 0.16), 0.07, m_dark, vertices=8)
     make_mesh_object("Dino_TailMesh2", gt2.build_mesh("Dino_TailMesh2"), collection, (0, 0, 0), tail2)
 
-    # Tiny arms
+    # Muscular little T-Rex arms with 2-clawed hands
     for side, sy in (("l", -1.0), ("r", 1.0)):
         arm = part(f"arm_{side}", make_empty(f"Dino_ArmPivot_{side.upper()}", collection,
-                                             (0.78, sy * 0.58, -0.12), body, 0.15))
+                                             (0.76, sy * 0.52, -0.10), body, 0.15))
         ga = GeoBuilder()
-        ga.box((0.10, 0.0, -0.20), (0.26, 0.22, 0.46), m_main, bevel=0.08, rot=(0, -0.45, 0))
-        ga.box((0.30, 0.0, -0.36), (0.30, 0.20, 0.18), m_main, bevel=0.06)
-        ga.cone((0.50, sy * 0.05, -0.34), (0.42, sy * 0.05, -0.34), 0.045, m_claw, vertices=8)
-        ga.cone((0.48, -sy * 0.05, -0.38), (0.40, -sy * 0.05, -0.38), 0.04, m_claw, vertices=8)
+        ga.sphere((0.0, 0.0, 0.0), 0.15, m_main, segments=10, rings=8)
+        ga.cylinder((0.12, 0.0, -0.16), 0.13, 0.36, m_main, vertices=10, r_top=0.10, rot=(0, -0.55, 0))
+        ga.cylinder((0.32, 0.0, -0.32), 0.10, 0.28, m_main, vertices=10, r_top=0.08, rot=(0, math.pi / 2 - 0.2, 0))
+        ga.cone((0.54, sy * 0.05, -0.34), (0.43, sy * 0.05, -0.33), 0.042, m_claw, vertices=8)
+        ga.cone((0.52, -sy * 0.05, -0.38), (0.41, -sy * 0.05, -0.37), 0.038, m_claw, vertices=8)
         make_mesh_object(f"Dino_ArmMesh_{side.upper()}", ga.build_mesh(f"Dino_ArmMesh_{side.upper()}"), collection, (0, 0, 0), arm)
 
-    # Legs with 2-bone IK pivots
+    # Legs with 2-bone IK pivots (muscular organic thigh, sleek shin, 3-toed foot)
     for side, sy in (("l", -1.0), ("r", 1.0)):
         hip = part(f"hip_{side}", make_empty(f"Dino_Hip_{side.upper()}", collection,
                                              (-0.18, sy * 0.42, 1.02), root, 0.2))
         thigh = part(f"thigh_{side}", make_empty(f"Dino_ThighPivot_{side.upper()}", collection,
                                                  (0.0, 0.0, 0.0), hip, 0.15))
         gth = GeoBuilder()
-        gth.box((0.0, 0.0, -LEG_L1 * 0.48), (0.62, 0.46, LEG_L1 + 0.18), m_main, bevel=0.16, segments=3)
+        gth.sphere((0.0, 0.0, -0.05), 0.34, m_main, scale=(1.1, 0.78, 1.25), segments=14, rings=10)
+        gth.cylinder((0.0, 0.0, -LEG_L1 * 0.50), 0.32, LEG_L1 + 0.10, m_main, vertices=14, r_top=0.20)
         make_mesh_object(f"Dino_ThighMesh_{side.upper()}", gth.build_mesh(f"Dino_ThighMesh_{side.upper()}"), collection, (0, 0, 0), thigh)
 
         shin = part(f"shin_{side}", make_empty(f"Dino_ShinPivot_{side.upper()}", collection,
                                                (0.0, 0.0, -LEG_L1), thigh, 0.12))
         gsh = GeoBuilder()
-        gsh.box((0.0, 0.0, -LEG_L2 * 0.48), (0.34, 0.32, LEG_L2 + 0.08), m_main, bevel=0.10, segments=3)
+        gsh.sphere((0.0, 0.0, 0.0), 0.19, m_main, segments=12, rings=8)
+        gsh.cylinder((0.0, 0.0, -LEG_L2 * 0.50), 0.18, LEG_L2 + 0.06, m_main, vertices=12, r_top=0.13)
         make_mesh_object(f"Dino_ShinMesh_{side.upper()}", gsh.build_mesh(f"Dino_ShinMesh_{side.upper()}"), collection, (0, 0, 0), shin)
 
         foot = part(f"foot_{side}", make_empty(f"Dino_FootPivot_{side.upper()}", collection,
                                                (0.0, 0.0, -LEG_L2), shin, 0.1))
         gf = GeoBuilder()
-        gf.box((0.14, 0.0, 0.11), (0.78, 0.44, 0.22), m_dark, bevel=0.07, segments=2)
-        for fy in (-0.13, 0.0, 0.13):
-            gf.cone((0.64, fy, 0.09), (0.46, fy, 0.11), 0.07, m_claw, vertices=8)
+        gf.sphere((0.04, 0.0, 0.11), 0.18, m_dark, scale=(1.4, 1.15, 0.75), segments=12, rings=8)
+        for fy, fl in ((-0.14, 0.38), (0.0, 0.44), (0.14, 0.38)):
+            gf.cylinder((0.26, fy, 0.08), 0.08, fl, m_dark, vertices=10, r_top=0.05, rot=(0, math.pi / 2 + 0.08, 0))
+            gf.cone((0.30 + fl * 0.85, fy, 0.05), (0.24 + fl * 0.60, fy, 0.08), 0.055, m_claw, vertices=8)
         make_mesh_object(f"Dino_FootMesh_{side.upper()}", gf.build_mesh(f"Dino_FootMesh_{side.upper()}"), collection, (0, 0, 0), foot)
 
     bind_rig(root)
@@ -452,10 +482,13 @@ def pose_dino(rig, state, dino_z, dino_vz, on_ground, ducking, anim_phase, speed
     if ed is not None:
         ed.scale = (1.0, 1.0, 1.0) if is_dead else (0.0, 0.0, 0.0)
 
-    # Landing squash-and-stretch on torso
+    # Landing squash-and-stretch + airborne takeoff stretch on torso
     li = clamp(land_impact, 0.0, 1.0)
     if not is_dead and on_ground and li > 0.001:
-        body.scale = (1.0 + 0.09 * li, 1.0 + 0.04 * li, 1.0 - 0.11 * li)
+        body.scale = (1.0 + 0.10 * li, 1.0 + 0.05 * li, 1.0 - 0.12 * li)
+    elif not is_dead and not on_ground and dino_vz > 2.0:
+        st = clamp(dino_vz / 32.0, 0.0, 1.0) * 0.08
+        body.scale = (1.0 - st * 0.7, 1.0 - st * 0.5, 1.0 + st)
     else:
         body.scale = (1.0, 1.0, 1.0)
 
@@ -591,28 +624,28 @@ def build_obstacle_templates(template_col):
     bird_root = make_empty("Tmpl_Obs_bird", template_col, (0.0, 600.0, -50.0), size=0.5)
     bird_root["tmpl_kind"] = "bird"
     gb = GeoBuilder()
-    # Body (fusiform along X; head toward -X because bird flies toward -X)
-    gb.box((0.05, 0.0, 0.0), (1.35, 0.72, 0.70), m_bird, bevel=0.24, segments=3)
-    gb.box((-0.10, 0.0, -0.22), (1.05, 0.64, 0.36), m_bird_belly, bevel=0.14, segments=3)
-    # Neck & head at -X
-    gb.box((-0.78, 0.0, 0.24), (0.62, 0.62, 0.62), m_bird, bevel=0.18, segments=3)
-    gb.box((-0.80, 0.0, 0.10), (0.55, 0.52, 0.22), m_bird_belly, bevel=0.06)
+    # Body (aerodynamic fusiform torso along X; head toward -X)
+    gb.sphere((0.05, 0.0, 0.0), 0.44, m_bird, scale=(1.65, 0.80, 0.78), segments=16, rings=10)
+    gb.sphere((-0.05, 0.0, -0.14), 0.36, m_bird_belly, scale=(1.50, 0.75, 0.62), segments=14, rings=8)
+    # Sleek S-curved neck & sculpted skull at -X
+    gb.cylinder((-0.56, 0.0, 0.14), 0.22, 0.56, m_bird, vertices=12, r_top=0.17, rot=(0, -math.pi / 2 + 0.38, 0))
+    gb.sphere((-0.84, 0.0, 0.26), 0.28, m_bird, scale=(1.25, 0.88, 0.92), segments=14, rings=8)
     # Long pointed beak pointing -X
-    gb.cone((-1.68, 0.0, 0.12), (-1.04, 0.0, 0.20), 0.22, m_beak, vertices=8)
-    gb.cone((-1.70, 0.0, 0.12), (-1.50, 0.0, 0.14), 0.075, m_beak_tip, vertices=8)
-    # Pointed cranial crest sweeping back (+X)
-    gb.cone((-0.05, 0.0, 0.92), (-0.88, 0.0, 0.50), 0.24, m_bird_dark, vertices=8)
-    # Eyes (both sides)
+    gb.cone((-1.72, 0.0, 0.14), (-1.04, 0.0, 0.22), 0.19, m_beak, vertices=10)
+    gb.cone((-1.74, 0.0, 0.14), (-1.50, 0.0, 0.16), 0.068, m_beak_tip, vertices=10)
+    # Swept-back aerodynamic cranial crest (+X)
+    gb.cone((0.05, 0.0, 0.86), (-0.84, 0.0, 0.42), 0.20, m_bird_dark, vertices=10)
+    # Eyes (spherical)
     m_eye = get_material("Dino_EyeWhite", "#FFFFFF", roughness=0.25)
     m_pupil = get_material("Dino_Pupil", "#15191E", roughness=0.2)
     for sy in (-1.0, 1.0):
-        gb.box((-0.90, sy * 0.31, 0.34), (0.24, 0.08, 0.24), m_eye, bevel=0.05)
-        gb.box((-0.96, sy * 0.34, 0.34), (0.12, 0.05, 0.13), m_pupil, bevel=0.02)
-    # Little tail
-    gb.cone((0.98, 0.0, 0.14), (0.60, 0.0, 0.05), 0.20, m_bird_dark, vertices=8)
-    # Feet tucked
-    gb.box((0.12, -0.20, -0.40), (0.36, 0.14, 0.14), m_beak, bevel=0.04, rot=(0, 0.35, 0))
-    gb.box((0.12, 0.20, -0.40), (0.36, 0.14, 0.14), m_beak, bevel=0.04, rot=(0, 0.35, 0))
+        gb.sphere((-0.92, sy * 0.24, 0.34), 0.11, m_eye, scale=(1.0, 0.65, 1.0), segments=10, rings=6)
+        gb.sphere((-0.95, sy * 0.28, 0.34), 0.065, m_pupil, scale=(1.0, 0.60, 1.1), segments=8, rings=6)
+    # Tapered tail
+    gb.cone((1.05, 0.0, 0.12), (0.62, 0.0, 0.04), 0.17, m_bird_dark, vertices=10)
+    # Tucked aerodynamic legs
+    for sy in (-1.0, 1.0):
+        gb.cylinder((0.20, sy * 0.18, -0.32), 0.07, 0.38, m_beak, vertices=8, r_top=0.05, rot=(0, math.pi / 2 + 0.28, 0))
     body_mesh = gb.build_mesh("Obs_BirdBodyMesh")
     make_mesh_object("Tmpl_BirdBody", body_mesh, template_col, (0, 0, 0), bird_root)
 
