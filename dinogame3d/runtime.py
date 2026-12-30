@@ -616,8 +616,14 @@ class DINO_OT_play(bpy.types.Operator):
                 pass
             try:
                 sp.region_3d.view_perspective = 'CAMERA'
+                sp.region_3d.view_camera_offset = (0.0, 0.0)
+                sp.region_3d.view_camera_zoom = 0.0
             except Exception:
                 pass
+            cam = scene.camera
+            self._saved_passepartout = cam.data.show_passepartout if cam and cam.data else None
+            if cam and cam.data:
+                cam.data.show_passepartout = False
             try:
                 sp.show_region_ui = False
             except Exception:
@@ -946,6 +952,13 @@ class DINO_OT_play(bpy.types.Operator):
             except Exception:
                 pass
             self._saved_hud_hide = None
+        cam = context.scene.camera if context and context.scene else None
+        if cam and cam.data and getattr(self, "_saved_passepartout", None) is not None:
+            try:
+                cam.data.show_passepartout = self._saved_passepartout
+            except Exception:
+                pass
+            self._saved_passepartout = None
         area = getattr(self, "_area", None)
         saved_vp = getattr(self, "_saved_vp", None)
         if area is not None and saved_vp is not None:
