@@ -97,7 +97,7 @@ def build_skin_materials(skin_key="EMERALD"):
             bsdf.inputs["Roughness"].default_value = mat.roughness
             if "Subsurface Weight" in bsdf.inputs:
                 bsdf.inputs["Subsurface Weight"].default_value = 0.0 if skin_key == "CLASSIC" else 0.08
-            # Add procedural reptilian scale bump for organic skins
+            # Add procedural reptilian scale bump, roughness map, AO, and Fresnel rim
             if skin_key != "CLASSIC" and not any(n.type == 'BUMP' for n in mat.node_tree.nodes):
                 nt = mat.node_tree
                 tex_coord = nt.nodes.new('ShaderNodeTexCoord')
@@ -110,6 +110,36 @@ def build_skin_materials(skin_key="EMERALD"):
                 nt.links.new(tex_coord.outputs['Object'], vor.inputs['Vector'])
                 nt.links.new(vor.outputs['Distance'], bump.inputs['Height'])
                 nt.links.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
+
+                # Procedural roughness map
+                r_noise = nt.nodes.new('ShaderNodeTexNoise')
+                r_noise.inputs['Scale'].default_value = 12.0
+                r_noise.inputs['Detail'].default_value = 4.0
+                nt.links.new(tex_coord.outputs['Object'], r_noise.inputs['Vector'])
+                r_ramp = nt.nodes.new('ShaderNodeValToRGB')
+                r_ramp.color_ramp.elements[0].color = (0.36, 0.36, 0.36, 1.0)
+                r_ramp.color_ramp.elements[1].color = (0.68, 0.68, 0.68, 1.0)
+                nt.links.new(r_noise.outputs['Fac'], r_ramp.inputs['Fac'])
+                nt.links.new(r_ramp.outputs['Color'], bsdf.inputs['Roughness'])
+
+                # Ambient Occlusion multiplied into Base Color
+                ao = nt.nodes.new('ShaderNodeAmbientOcclusion')
+                ao.inputs['Color'].default_value = col
+                ao.inputs['Distance'].default_value = 0.45
+                nt.links.new(ao.outputs['Color'], bsdf.inputs['Base Color'])
+
+                # Fresnel rim light
+                lw = nt.nodes.new('ShaderNodeLayerWeight')
+                lw.inputs['Blend'].default_value = 0.35
+                rim_ramp = nt.nodes.new('ShaderNodeValToRGB')
+                rim_ramp.color_ramp.elements[0].position = 0.55
+                rim_ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+                rim_ramp.color_ramp.elements[1].position = 0.95
+                rim_ramp.color_ramp.elements[1].color = col
+                nt.links.new(lw.outputs['Facing'], rim_ramp.inputs['Fac'])
+                if "Emission Color" in bsdf.inputs:
+                    nt.links.new(rim_ramp.outputs['Color'], bsdf.inputs['Emission Color'])
+                    bsdf.inputs['Emission Strength'].default_value = 0.22
     return m_main, m_dark, m_belly
 
 
@@ -842,7 +872,17 @@ def _build_sand_material(name, hex_a, hex_b, roughness=0.92, bump_strength=0.16)
     cr.color_ramp.elements[1].position = 0.78
     cr.color_ramp.elements[1].color = hex_to_linear(hex_b)
     nt.links.new(noise.outputs["Fac"], cr.inputs["Fac"])
-    nt.links.new(cr.outputs["Color"], bsdf.inputs["Base Color"])
+    ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+    ao.inputs["Distance"].default_value = 0.6
+    nt.links.new(cr.outputs["Color"], ao.inputs["Color"])
+    nt.links.new(ao.outputs["Color"], bsdf.inputs["Base Color"])
+
+    # Procedural roughness map for sand
+    r_ramp = nt.nodes.new("ShaderNodeValToRGB")
+    r_ramp.color_ramp.elements[0].color = (0.78, 0.78, 0.78, 1.0)
+    r_ramp.color_ramp.elements[1].color = (0.98, 0.98, 0.98, 1.0)
+    nt.links.new(noise.outputs["Fac"], r_ramp.inputs["Fac"])
+    nt.links.new(r_ramp.outputs["Color"], bsdf.inputs["Roughness"])
 
     noise2 = nt.nodes.new("ShaderNodeTexNoise")
     noise2.inputs["Scale"].default_value = 18.0
@@ -1180,6 +1220,7 @@ def build_environment(env_col, light_col):
 
     sun = add_light("Dino_SunLight", 'SUN', (DINO_X + 10, -14, 32), 2.3, "#FFF1DA",
                     rot=(math.radians(34), math.radians(-26), math.radians(-28)))
+    sun.data.angle = math.radians(4.5)  # Soft directional shadows
     fill = add_light("Dino_FillLight", 'AREA', (DINO_X + 6, -24, 14), 320.0, "#DCEEFF",
                      size=26.0, target=(DINO_X, 0, 2.0))
     rim = add_light("Dino_RimLight", 'AREA', (DINO_X - 16, 14, 13), 380.0, "#FFE1B5",
@@ -1192,9 +1233,9 @@ def build_environment(env_col, light_col):
     bpy.context.scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
+    wo = world.node_tree.nodes.get("World Output") or world.node_tree.nodes.new("ShaderNodeOutputWorld")
     if bg is None:
         bg = world.node_tree.nodes.new("ShaderNodeBackground")
-        wo = world.node_tree.nodes.get("World Output") or world.node_tree.nodes.new("ShaderNodeOutputWorld")
         world.node_tree.links.new(bg.outputs[0], wo.inputs[0])
     bg.inputs["Color"].default_value = hex_to_linear("#BFE3FF")
     bg.inputs["Strength"].default_value = 0.32
